@@ -5501,6 +5501,9 @@ async function tbVeLichSu() {
   let all = [];
   try { all = await tbLayLichSu(); } catch (e) {}
   const list = _tbLoc === 'all' ? all : all.filter((r) => r.loai === _tbLoc);
+  const nutXoa = document.getElementById('tbXoaLS'), xn = document.getElementById('tbXacNhan');
+  if (!all.length) xn.hidden = true;
+  nutXoa.hidden = !all.length || !xn.hidden;   // trống → ẩn nút; đang hỏi xác nhận → ẩn nút
   ds.textContent = '';
   if (!list.length) { const e = document.createElement('div'); e.className = 'tb-hd tb-rong'; e.textContent = 'Chưa có thông báo nào'; ds.appendChild(e); return; }
   for (const r of list) {

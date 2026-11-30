@@ -746,6 +746,7 @@ button { font-family: inherit; }
 .tb-it-ti { margin-top: 4px; font-weight: 700; word-break: break-word; }
 .tb-it-bo { margin-top: 2px; font-size: 12px; color: var(--text); white-space: pre-wrap; word-break: break-word; }
 .tb-rong { text-align: center; padding: 16px 0; }
+.tb-xn[hidden] { display: none; }
 .tb-xn { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .tb-body { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .tb-tt { font-weight: 700; color: var(--text); }
