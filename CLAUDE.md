@@ -73,3 +73,8 @@ KHÔNG thêm `?v=` ngày-giờ vào URL ngoài (https://...), icon, manifest. NG
   - Bấm đường có nhóm hợp lưu (≥2 Fib trong 0.5%) → `fibTinhNhomHopLuu()` trả về Set tất cả Fib trong nhóm.
   - Bấm qua bảng → `fibDiagIds = new Set([fibSelected])` (chỉ 1 Fib).
   - Bỏ chọn: click vùng trống, Esc, đổi mã/khung, xóa Fib.
+
+## Watchlist (cột % phiên)
+- Cột % (header `.wl-hdr-24h`, nhãn "Phiên", tooltip "So với giá mở phiên") = (giá hiện tại − giá MỞ phiên) / giá mở × 100, KHÔNG phải % 24h; không dùng `d.o` của miniTicker. `wlVePct(row, gia, giaMo)` vẽ giá + %, không có giá mở hợp lệ thì hiện "–".
+- Crypto/PAXG: giá mở = open nến 1D hiện tại (`goiBinance` `interval=1d&limit=1`; Binance mở 00:00 UTC = 07:00 VN), cache `wlGiaMoCrypto[ma]={open,ngay,ts}` làm mới khi sang ngày UTC mới hoặc mỗi 5 phút (`wlTaiGiaMoCrypto`, interval 60s); giá hiện tại vẫn realtime qua WebSocket miniTicker (`wlGiaCuoi`). Nếu nến trả về không phải ngày UTC hiện tại thì bỏ (hiện "–").
+- VN30/VNINDEX: `capNhatGiaVN()` (poll 60s) lấy `open` của nến ngày cuối (nguồn KBS qua `_rawToDaily`); hôm nay chưa có nến (cuối tuần/lễ/trước giờ mở) thì là phiên gần nhất có dữ liệu.

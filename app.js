@@ -2244,7 +2244,7 @@ function taoWlRow(box, ma, ten, nhan) {
   row.id = 'wl-' + ma;
   row.innerHTML =
     `<span class="name">${nhan}<span class="sub">${ten}</span></span>` +
-    `<span class="price">—</span><span class="pct">—</span>`;
+    `<span class="price">—</span><span class="pct" title="So với giá mở phiên">—</span>`;
   row.onclick = () => {
     if (maHienTai === ma) return;
     maHienTai = ma;
@@ -2285,15 +2285,10 @@ async function capNhatGiaVN() {
       const bars = _rawToDaily(raw);
       if (!bars.length) return;
       const last = bars[bars.length - 1];
-      const prev = bars.length > 1 ? bars[bars.length - 2] : null;
-      const pct = prev ? ((last.close - prev.close) / prev.close) * 100 : 0;
+      // % so với giá MỞ phiên = open của nến ngày cuối (nếu hôm nay chưa có nến thì là phiên gần nhất có dữ liệu)
       const row = document.getElementById('wl-' + ma);
       if (!row) return;
-      const cls = pct >= 0 ? 'up' : 'down';
-      row.querySelector('.price').textContent = dinhDangGia(last.close);
-      row.querySelector('.price').className = 'price ' + cls;
-      row.querySelector('.pct').textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-      row.querySelector('.pct').className = 'pct ' + cls;
+      wlVePct(row, last.close, last.open);
     } catch (_) {}
   }));
 }
@@ -2469,6 +2464,41 @@ function dungNhanGia() {
   if (el) el.style.display = 'none';
 }
 
+// % so với giá mở phiên. Không có giá mở hợp lệ → hiện "–" (không đoán số).
+function wlVePct(row, gia, giaMo) {
+  const pEl = row.querySelector('.pct'), gEl = row.querySelector('.price');
+  const coMo = Number.isFinite(giaMo) && giaMo > 0;
+  const pct = coMo ? ((gia - giaMo) / giaMo) * 100 : null;
+  const cls = pct === null ? '' : (pct >= 0 ? 'up' : 'down');
+  gEl.textContent = dinhDangGia(gia);
+  gEl.className = 'price ' + (pct === null ? '' : cls);
+  pEl.textContent = pct === null ? '–' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+  pEl.className = 'pct ' + cls;
+}
+
+// Crypto/PAXG: giá mở nến 1D hiện tại (Binance mở 00:00 UTC = 07:00 VN). Cache theo mã, làm mới khi sang ngày UTC mới hoặc mỗi 5 phút.
+const wlGiaMoCrypto = {};   // ma → {open, ngay:'YYYY-MM-DD' (UTC), ts}
+const wlGiaCuoi = {};       // ma → giá mới nhất từ WebSocket
+async function wlTaiGiaMoCrypto() {
+  const ngay = new Date().toISOString().slice(0, 10);
+  await Promise.allSettled(DANH_SACH_MA.map(async ({ ma }) => {
+    const c = wlGiaMoCrypto[ma];
+    if (c && c.ngay === ngay && Date.now() - c.ts < 300000) return;
+    try {
+      const bars = await goiBinance(`symbol=${ma}&interval=1d&limit=1`);
+      const last = bars && bars[bars.length - 1];
+      // khi rơi về OKX có thể trả nhiều nến: lấy nến cuối; chỉ nhận nếu là nến của ngày UTC hiện tại
+      if (!last || !(last.open > 0)) return;
+      if (new Date((last.time - LECH_GIO) * 1000).toISOString().slice(0, 10) !== ngay) return;
+      wlGiaMoCrypto[ma] = { open: last.open, ngay, ts: Date.now() };
+      const row = document.getElementById('wl-' + ma);
+      if (row && wlGiaCuoi[ma] != null) wlVePct(row, wlGiaCuoi[ma], last.open);
+    } catch (_) {}
+  }));
+}
+setInterval(wlTaiGiaMoCrypto, 60000);
+wlTaiGiaMoCrypto();
+
 let wsWatch = null;
 function moKetNoiWatchlist() {
   const streams = DANH_SACH_MA.map((x) => x.ma.toLowerCase() + '@miniTicker').join('/');
@@ -2476,15 +2506,11 @@ function moKetNoiWatchlist() {
   wsWatch = ws;
   ws.onmessage = (event) => {
     const d = JSON.parse(event.data).data; // c = giá hiện tại, o = giá 24h trước
-    const gia = +d.c;
-    const pct = ((gia - +d.o) / +d.o) * 100;
+    const gia = +d.c;   // chỉ dùng giá hiện tại; KHÔNG dùng d.o (giá 24h trước)
+    wlGiaCuoi[d.s] = gia;
     const row = document.getElementById('wl-' + d.s);
     if (!row) return;
-    const cls = pct >= 0 ? 'up' : 'down';
-    row.querySelector('.price').textContent = dinhDangGia(gia);
-    row.querySelector('.price').className = 'price ' + cls;
-    row.querySelector('.pct').textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-    row.querySelector('.pct').className = 'pct ' + cls;
+    wlVePct(row, gia, wlGiaMoCrypto[d.s] ? wlGiaMoCrypto[d.s].open : null);
   };
   ws.onclose = () => setTimeout(() => { if (wsWatch === ws) moKetNoiWatchlist(); }, 3000);
 }
