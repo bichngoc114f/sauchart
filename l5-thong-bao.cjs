@@ -6,7 +6,7 @@
 //   2. Lệnh nào VÀO hoặc THOÁT kể từ lần chạy trước → gửi tin ngay.
 //   3. Lần chạy đầu tiên sau 07:00 giờ VN mỗi ngày (nến D vừa đóng) → gửi tin TÓM TẮT.
 //  Trạng thái (lần chạy trước, ngày đã tóm tắt) lưu ở thư mục .l5-state (GitHub cache giữ giữa các lần chạy).
-//  Cần 2 secret: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+//  Cần 2 secret: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID. (Tùy chọn, thông báo trên điện thoại: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, PUSH_SUB)
 // =====================================================================
 'use strict';
 const fs = require('fs');
@@ -32,13 +32,44 @@ const pct = (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
 function docTT() { try { return JSON.parse(fs.readFileSync(FILE_TT, 'utf8')); } catch (e) { return {}; } }
 function ghiTT(tt) { fs.mkdirSync('.l5-state', { recursive: true }); fs.writeFileSync(FILE_TT, JSON.stringify(tt)); }
 
-async function gui(text) {
+async function gui(text, loai) {
   if (!TOKEN || !CHAT) { console.log('----- (không có token, chỉ in) -----\n' + text); return; }
   const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chat_id: CHAT, text: text.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true }),
   });
   if (!r.ok) throw new Error('Telegram lỗi ' + r.status + ': ' + (await r.text()));
+  await guiPush(text, loai || 'khac');
+}
+// Thông báo đẩy lên điện thoại (Web Push, app Sâu Chart đã thêm vào Màn hình chính). Lỗi ở đây KHÔNG làm hỏng Telegram.
+// Cần 3 secret: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, PUSH_SUB (đoạn mã đăng ký thiết bị lấy từ nút "Bật thông báo" trong app).
+async function guiPush(html, loai) {
+  const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY, sub = process.env.PUSH_SUB;
+  if (!pub || !priv || !sub) return;
+  try {
+    const webpush = require('web-push');
+    webpush.setVapidDetails('mailto:sauchart@example.com', pub, priv);
+    const obj = JSON.parse(sub);
+    const prefs = Object.assign({ vao: true, thoat: true, tomtat: true, loi: true }, obj.prefs || {}); // cài đặt "nội dung cần thông báo" lấy từ app (nằm trong PUSH_SUB)
+    delete obj.prefs;
+    const plain = html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    let dong = plain.split('\n').filter((x) => x.trim());
+    let kieu = loai;
+    if (loai === 'lenh') { // tin "Lệnh mới" gồm nhiều dòng MUA/THOÁT: lọc theo cài đặt rồi mới gửi
+      const giu = [];
+      let cho = null;
+      for (const d of dong.slice(1)) {
+        if (d.includes('MUA @')) cho = prefs.vao; else if (d.includes('THOÁT @')) cho = prefs.thoat;
+        if (cho !== false) giu.push(d);
+      }
+      if (!giu.some((d) => d.includes('MUA @') || d.includes('THOÁT @'))) return; // không còn lệnh nào được phép báo
+      dong = [dong[0], ...giu];
+      kieu = giu.some((d) => d.includes('MUA @')) ? 'vao' : 'thoat';
+    } else if (loai === 'tomtat' && prefs.tomtat === false) return;
+    else if (loai === 'loi' && prefs.loi === false) return;
+    const payload = JSON.stringify({ title: (dong[0] || 'Sâu Chart').slice(0, 80), body: dong.slice(1).join('\n').slice(0, 400) || ' ', loai: kieu, t: Date.now() });
+    await webpush.sendNotification(obj, payload, { TTL: 6 * 3600 });
+  } catch (e) { console.error('Web Push lỗi:', e.statusCode || '', e.message); }
 }
 async function giaHienTai(ma) {
   for (const h of ['https://data-api.binance.vision', 'https://api.binance.com']) {
@@ -145,18 +176,18 @@ async function main() {
   }
   if (!ds.length && !dsF1.length) {
     // Báo lỗi tối đa 6 giờ/lần để khỏi gửi liên tục
-    if (!tt.baoLoi || now - tt.baoLoi > 6 * H) { await gui('❗ <b>EA L5/F3</b>: không tải được dữ liệu Binance. Có thể máy chủ đang chặn, sẽ tự thử lại mỗi giờ.'); tt.baoLoi = now; }
+    if (!tt.baoLoi || now - tt.baoLoi > 6 * H) { await gui('❗ <b>EA L5/F3</b>: không tải được dữ liệu Binance. Có thể máy chủ đang chặn, sẽ tự thử lại mỗi giờ.', 'loi'); tt.baoLoi = now; }
     ghiTT(tt); process.exitCode = 1; return;
   }
   // 1. Lệnh vào/thoát mới
   const sk = [...ds.flatMap((x) => suKien(x.ma, x.ten, x.kq, canBao, 'L5')),
     ...dsF1.flatMap((x) => suKien(x.ma, x.ten, x.kq, canBao, 'F3'))].sort((a, b) => a.t - b.t);
-  if (sk.length) await gui(`<b>⚡ EA — Lệnh mới</b>\n` + sk.map((s) => s.text).join('\n'));
+  if (sk.length) await gui(`<b>⚡ EA — Lệnh mới</b>\n` + sk.map((s) => s.text).join('\n'), 'lenh');
   // 2. Tóm tắt mỗi ngày (lần chạy đầu tiên sau 07:00 VN)
   const homNay = ngayVN(now);
   const daQua7h = new Date(now + VN).getUTCHours() >= 7;
   if (THU || (daQua7h && tt.tomTat !== homNay)) {
-    await gui(tomTat(ds, dsF1) + (loi.length ? `\n\n❗ Không tải được: ${loi.join(', ')}` : ''));
+    await gui(tomTat(ds, dsF1) + (loi.length ? `\n\n❗ Không tải được: ${loi.join(', ')}` : ''), 'tomtat');
     if (!THU) tt.tomTat = homNay;
   }
   // Chạy tay không dời mốc, để lần chạy tự động sau không bỏ sót lệnh
@@ -171,6 +202,6 @@ async function main() {
 }
 main().catch(async (e) => {
   console.error(e);
-  try { await gui('❗ EA (L5/F3) thông báo lỗi: ' + e.message); } catch (_) { /* bỏ qua */ }
+  try { await gui('❗ EA (L5/F3) thông báo lỗi: ' + e.message, 'loi'); } catch (_) { /* bỏ qua */ }
   process.exitCode = 1;
 });
