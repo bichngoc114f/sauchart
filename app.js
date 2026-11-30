@@ -5404,6 +5404,128 @@ function kvKhoiDong() {
 fibKhoiDong();
 kvKhoiDong();
 
+// ==================== THÔNG BÁO ĐẨY (Web Push, iPhone PWA) ====================
+// Dữ liệu đăng ký (endpoint + keys) CHỈ hiện trong hộp thoại để người dùng tự sao chép; không gửi đi đâu, không lưu localStorage.
+const VAPID_PUBLIC = 'BEkQvanonkC022j-k_OQapZh6imDCYYK_ED1m_eC9bOFkmDpPqsj7k15WqlWpavZSD5GUSOLAfz4clGNMPMk3NY';
+
+function urlBase64ToUint8Array(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+function tbDangStandalone() {
+  return window.navigator.standalone === true || (!!window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+}
+// serviceWorker.ready không bao giờ xong nếu chưa đăng ký được → đặt hạn 5 giây
+async function tbLayReg() {
+  try {
+    if (!('serviceWorker' in navigator)) return null;
+    return await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 5000))]);
+  } catch (e) { return null; }
+}
+let _tbLanCapNhat = 0;
+async function tbCapNhat() {
+  const $ = (id) => document.getElementById(id);
+  const lan = ++_tbLanCapNhat;
+  const tt = $('tbTrangThai');
+  $('tbHuongDan').hidden = true; $('tbChan').hidden = true; $('tbBat').hidden = true; $('tbKhuMa').hidden = true;
+  $('tbCopyTB').textContent = '';
+  if (!tbDangStandalone()) {
+    tt.textContent = 'Cần mở từ icon ngoài Màn hình chính';
+    $('tbHuongDan').hidden = false;
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    tt.textContent = 'Thiết bị/trình duyệt không hỗ trợ thông báo đẩy';
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    tt.textContent = 'Bị chặn trong Cài đặt iPhone';
+    $('tbChan').hidden = false;
+    return;
+  }
+  tt.textContent = 'Đang kiểm tra...';
+  let sub = null;
+  try { const reg = await tbLayReg(); if (reg) sub = await reg.pushManager.getSubscription(); } catch (e) {}
+  if (lan !== _tbLanCapNhat) return;
+  if (sub && Notification.permission === 'granted') {
+    tt.textContent = 'Đã bật';
+    $('tbMa').value = JSON.stringify(sub);
+    $('tbKhuMa').hidden = false;
+  } else {
+    tt.textContent = 'Chưa bật';
+    $('tbBat').hidden = false;
+  }
+}
+function tbBaoLoi(txt) { const e = document.getElementById('tbLoi'); if (e) e.textContent = txt || ''; }
+
+async function tbBatThongBao(pQuyen) {
+  tbBaoLoi('');
+  try {
+    const quyen = await pQuyen;
+    if (quyen !== 'granted') { await tbCapNhat(); if (quyen !== 'denied') tbBaoLoi('Chưa được cấp quyền thông báo.'); return; }
+    const reg = await tbLayReg();
+    if (!reg) throw new Error('Service worker chưa sẵn sàng, hãy mở lại app rồi thử lại.');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC) });
+    await tbCapNhat();
+  } catch (e) {
+    tbBaoLoi('Không bật được: ' + (e && e.message ? e.message : e));
+    tbCapNhat();
+  }
+}
+
+(function () {
+  // Đăng ký service worker (chỉ để nhận thông báo, không cache)
+  try {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  } catch (e) {}
+
+  const btn = document.getElementById('btnThongBao'), panel = document.getElementById('panelTB');
+  if (!btn || !panel) return;
+  const $ = (id) => document.getElementById(id);
+  btn.addEventListener('click', (e) => { e.stopPropagation(); tbBaoLoi(''); panel.hidden = false; tbCapNhat(); });
+  $('btnDongTB').onclick = () => { panel.hidden = true; };
+  document.addEventListener('click', (e) => {
+    if (panel.hidden) return;
+    const trong = e.composedPath ? e.composedPath().includes(panel.querySelector('.panel-box')) : false;
+    if (!trong && e.target !== btn) panel.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) panel.hidden = true; });
+
+  // Phải gọi requestPermission NGAY trong phản hồi thao tác bấm (iOS yêu cầu), rồi mới xử lý bất đồng bộ
+  $('tbBat').onclick = () => {
+    let p;
+    try { p = Promise.resolve(Notification.requestPermission()); } catch (e) { p = Promise.reject(e); }
+    tbBatThongBao(p);
+  };
+  $('tbCopy').onclick = async () => {
+    const ta = $('tbMa'), tb = $('tbCopyTB');
+    try { await navigator.clipboard.writeText(ta.value); tb.textContent = 'Đã sao chép'; return; } catch (e) {}
+    try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); tb.textContent = document.execCommand('copy') ? 'Đã sao chép' : 'Hãy giữ và chọn Sao chép'; }
+    catch (e) { tb.textContent = 'Hãy giữ và chọn Sao chép'; }
+  };
+  $('tbThu').onclick = async () => {
+    tbBaoLoi('');
+    try {
+      const reg = await tbLayReg();
+      if (!reg) throw new Error('Service worker chưa sẵn sàng');
+      await reg.showNotification('Sâu Chart', { body: 'Thông báo thử thành công', icon: 'icon-180.png' });
+    } catch (e) { tbBaoLoi('Không gửi thử được: ' + (e && e.message ? e.message : e)); }
+  };
+  $('tbTat').onclick = async () => {
+    tbBaoLoi('');
+    try {
+      const reg = await tbLayReg();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) await sub.unsubscribe();
+    } catch (e) { tbBaoLoi('Không tắt được: ' + (e && e.message ? e.message : e)); }
+    tbCapNhat();
+  };
+}());
+
 // storage.js gọi khi vừa khôi phục dữ liệu Fib từ IndexedDB sau khi app đã chạy
 window.sauFibKhoiPhuc = function () { fibTai(); fibCapNhatLocHL(); kvHistReset(); kvTai(); };
 window.sauAppChay = true;

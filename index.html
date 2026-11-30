@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" href="icon-180.png" />
   <link rel="manifest" href="manifest.json" />
 
-  <link rel="stylesheet" href="style.css?v=202611250633" />
+  <link rel="stylesheet" href="style.css?v=202611300714" />
   <!-- Thư viện vẽ biểu đồ mã nguồn mở của chính TradingView -->
   <script src="https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -39,6 +39,7 @@
     <button class="icon-btn" id="btnVe">✎ Vẽ</button>
     <button class="icon-btn" id="btnUndo" title="Hoàn tác (Ctrl/Cmd+Z)" aria-label="Hoàn tác" disabled>↶</button>
     <button class="icon-btn" id="btnRedo" title="Làm lại (Ctrl/Cmd+Shift+Z, Ctrl+Y)" aria-label="Làm lại" disabled>↷</button>
+    <button class="icon-btn" id="btnThongBao" title="Thông báo đẩy" aria-label="Thông báo đẩy">🔔</button>
     <div class="status" id="status"><span class="dot">●</span><span class="status-text">Đang kết nối...</span></div>
   </header>
 
@@ -181,6 +182,40 @@
     </div>
   </div>
 
+  <!-- Hộp thoại thông báo đẩy (Web Push) -->
+  <div class="panel" id="panelTB" hidden>
+    <div class="panel-box">
+      <div class="panel-head">
+        <span>🔔 Thông báo đẩy</span>
+        <button class="icon-btn" id="btnDongTB">✕</button>
+      </div>
+      <div class="tb-body">
+        <div class="tb-tt" id="tbTrangThai">Đang kiểm tra...</div>
+        <div class="tb-hd" id="tbHuongDan" hidden>
+          Thêm Sâu Chart vào Màn hình chính rồi mở lại từ icon (Safari → Chia sẻ → Thêm vào Màn hình chính).
+          iPhone chỉ cho bật thông báo khi mở app từ icon ngoài Màn hình chính.
+        </div>
+        <div class="tb-hd" id="tbChan" hidden>
+          Vào Cài đặt iPhone → Thông báo → Sâu Chart rồi cho phép thông báo, sau đó mở lại hộp thoại này.
+        </div>
+        <button class="cobo-btn tb-btn" id="tbBat" hidden>Bật thông báo</button>
+        <div id="tbKhuMa" hidden>
+          <textarea id="tbMa" class="tb-ma" readonly rows="6" spellcheck="false"></textarea>
+          <div class="tb-hang">
+            <button class="cobo-btn tb-btn" id="tbCopy">Sao chép</button>
+            <span class="tb-ok" id="tbCopyTB"></span>
+          </div>
+          <div class="tb-hd">Dán đoạn này vào GitHub → Settings → Secrets and variables → Actions → New repository secret, tên: <b>PUSH_SUB</b></div>
+          <div class="tb-hang">
+            <button class="cobo-btn tb-btn" id="tbThu">Gửi thử</button>
+            <button class="cobo-btn tb-btn tb-nguy" id="tbTat">Tắt thông báo</button>
+          </div>
+        </div>
+        <div class="tb-loi" id="tbLoi"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Menu Kẻ vẽ -->
   <div class="panel" id="panelVe" hidden>
     <div class="panel-box">
@@ -229,14 +264,14 @@
     </div>
   </div>
 
-  <script src="storage.js?v=202611250633"></script>
-  <script src="ea-l5-engine.js?v=202611250633"></script>
-  <script src="ea-l5-data.js?v=202611250633"></script>
-  <script src="ea-f3-engine.js?v=202611250633"></script>
-  <script src="ea-f3-data.js?v=202611250633"></script>
-  <script src="ea-s1-engine.js?v=202611250633"></script>
-  <script src="ea-s1-data.js?v=202611250633"></script>
-  <script src="indicators.js?v=202611250633"></script>
-  <script src="app.js?v=202611250633"></script>
+  <script src="storage.js?v=202611300714"></script>
+  <script src="ea-l5-engine.js?v=202611300714"></script>
+  <script src="ea-l5-data.js?v=202611300714"></script>
+  <script src="ea-f3-engine.js?v=202611300714"></script>
+  <script src="ea-f3-data.js?v=202611300714"></script>
+  <script src="ea-s1-engine.js?v=202611300714"></script>
+  <script src="ea-s1-data.js?v=202611300714"></script>
+  <script src="indicators.js?v=202611300714"></script>
+  <script src="app.js?v=202611300714"></script>
 </body>
 </html>

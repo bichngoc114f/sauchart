@@ -721,3 +721,21 @@ button { font-family: inherit; }
 .tf-item.active { color: var(--accent); font-weight: 700; background: var(--panel); }
 .tf-tick { width: 12px; visibility: hidden; }
 .tf-item.active .tf-tick { visibility: visible; }
+
+/* ===== Thông báo đẩy ===== */
+#btnThongBao { padding: 6px 9px; }
+.tb-body { padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.tb-tt { font-weight: 700; color: var(--text); }
+.tb-hd { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.tb-hd b { color: var(--text); }
+.tb-btn { padding: 8px 14px; font-size: 13px; }
+.tb-hang { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tb-nguy { color: #ef5350; }
+.tb-ok { font-size: 12px; color: var(--up); }
+.tb-loi { font-size: 12px; color: #ef5350; word-break: break-word; }
+.tb-ma {
+  width: 100%; resize: none; box-sizing: border-box;
+  background: #0e1015; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px; font-size: 11px; font-family: ui-monospace, Menlo, monospace;
+  -webkit-user-select: text; user-select: text;
+}
