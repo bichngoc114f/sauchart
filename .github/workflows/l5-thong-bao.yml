@@ -1,13 +1,20 @@
 # Thông báo EA L5 (BTC, ETH, vàng) qua Telegram — chạy mỗi giờ.
+# Đặt file này tại: .github/workflows/l5-thong-bao.yml
 name: L5 thong bao Telegram
 
 on:
   schedule:
-    - cron: '7 * * * *'      # phút thứ 7 mỗi giờ
+    - cron: '7 * * * *'      # phút thứ 7 mỗi giờ (GitHub có thể chạy trễ vài phút)
+    # Thêm vài lượt "bắn" quanh 07:00 giờ VN (= 00:00 UTC). 00:00 UTC là giờ cao điểm của GitHub nên
+    # hay bị trễ hoặc bị bỏ lượt; bot chỉ gửi TÓM TẮT 1 lần/ngày (nhớ ngày đã gửi) nên chạy dư không sao.
+    - cron: '23 0 * * *'     # 07:23 VN
+    - cron: '41 0 * * *'     # 07:41 VN
+    - cron: '17 1 * * *'     # 08:17 VN
+    - cron: '47 1 * * *'     # 08:47 VN
   workflow_dispatch:          # nút "Run workflow" để chạy thử bằng tay
 
 concurrency:
-  group: l5-thong-bao
+  group: l5-thong-bao         # không chạy chồng 2 lần cùng lúc
 
 jobs:
   thong-bao:
