@@ -67,7 +67,9 @@ function suKien(ma, ten, kq, canBao, ea = 'L5') {
 }
 
 function tomTat(ds, dsF1 = []) {
-  const out = [`<b>📊 EA — Tóm tắt sáng ${ngayVN(Date.now())}</b> (nến D đã đóng 07:00)`, '', '<b>— L5 —</b>'];
+  const hVN = new Date(Date.now() + VN).getUTCHours();
+  const tre = hVN >= 9 ? ` · gửi trễ lúc ${gioVN(Date.now())} do GitHub chạy chậm` : '';
+  const out = [`<b>📊 EA — Tóm tắt sáng ${ngayVN(Date.now())}</b> (nến D đã đóng 07:00)${tre}`, '', '<b>— L5 —</b>'];
   for (const x of ds) {
     const b = x.kq.status.bias;
     out.push('', `<b>${x.ten}</b> giá ${x.gia ? gia(x.gia) : '–'} · Bias W: ${b.valid ? 'hợp lệ (' + b.method + ')' : 'KHÔNG hợp lệ'}`);
