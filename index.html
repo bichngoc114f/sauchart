@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" href="icon-180.png" />
   <link rel="manifest" href="manifest.json" />
 
-  <link rel="stylesheet" href="style.css?v=202611300714" />
+  <link rel="stylesheet" href="style.css?v=202611300751" />
   <!-- Thư viện vẽ biểu đồ mã nguồn mở của chính TradingView -->
   <script src="https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -186,10 +186,16 @@
   <div class="panel" id="panelTB" hidden>
     <div class="panel-box">
       <div class="panel-head">
-        <span>🔔 Thông báo đẩy</span>
+        <span class="tb-hd-trai"><button class="icon-btn" id="tbQuayLai" hidden aria-label="Quay lại">←</button><span id="tbTieuDe">🔔 Thông báo đẩy</span></span>
         <button class="icon-btn" id="btnDongTB">✕</button>
       </div>
-      <div class="tb-body">
+      <!-- Màn 1: menu -->
+      <div class="tb-body" id="tbMenu">
+        <button class="tb-muc" id="tbMucND"><span>⚙️ Nội dung cần thông báo</span><span class="tb-mui">›</span></button>
+        <button class="tb-muc" id="tbMucLS"><span>🕘 Lịch sử thông báo <i class="tb-cham" id="tbChamLS" hidden></i></span><span class="tb-mui">›</span></button>
+      </div>
+      <!-- Màn 2: nội dung cần thông báo -->
+      <div class="tb-body" id="tbManND" hidden>
         <div class="tb-tt" id="tbTrangThai">Đang kiểm tra...</div>
         <div class="tb-hd" id="tbHuongDan" hidden>
           Thêm Sâu Chart vào Màn hình chính rồi mở lại từ icon (Safari → Chia sẻ → Thêm vào Màn hình chính).
@@ -200,18 +206,43 @@
         </div>
         <button class="cobo-btn tb-btn" id="tbBat" hidden>Bật thông báo</button>
         <div id="tbKhuMa" hidden>
+          <div class="tb-hang">
+            <button class="cobo-btn tb-btn" id="tbThu">Gửi thử</button>
+            <button class="cobo-btn tb-btn tb-nguy" id="tbTat">Tắt thông báo</button>
+          </div>
+        </div>
+        <div class="tb-nhom">Chọn loại thông báo</div>
+        <label class="tb-cong"><input type="checkbox" data-pref="vao" checked /><span>Lệnh MUA mới</span></label>
+        <label class="tb-cong"><input type="checkbox" data-pref="thoat" checked /><span>Lệnh THOÁT</span></label>
+        <label class="tb-cong"><input type="checkbox" data-pref="tomtat" checked /><span>Tóm tắt sáng hằng ngày</span></label>
+        <label class="tb-cong"><input type="checkbox" data-pref="loi" checked /><span>Báo lỗi hệ thống</span></label>
+        <div id="tbKhuMa2" hidden>
           <textarea id="tbMa" class="tb-ma" readonly rows="6" spellcheck="false"></textarea>
           <div class="tb-hang">
             <button class="cobo-btn tb-btn" id="tbCopy">Sao chép</button>
             <span class="tb-ok" id="tbCopyTB"></span>
           </div>
           <div class="tb-hd">Dán đoạn này vào GitHub → Settings → Secrets and variables → Actions → New repository secret, tên: <b>PUSH_SUB</b></div>
-          <div class="tb-hang">
-            <button class="cobo-btn tb-btn" id="tbThu">Gửi thử</button>
-            <button class="cobo-btn tb-btn tb-nguy" id="tbTat">Tắt thông báo</button>
-          </div>
+          <div class="tb-hd">Sau khi đổi lựa chọn, bấm Sao chép và dán lại vào GitHub Secret PUSH_SUB (ghi đè) để bot áp dụng.</div>
         </div>
         <div class="tb-loi" id="tbLoi"></div>
+      </div>
+      <!-- Màn 3: lịch sử -->
+      <div class="tb-body" id="tbManLS" hidden>
+        <div class="tb-chips" id="tbChips">
+          <button class="tb-chip active" data-loc="all">Tất cả</button>
+          <button class="tb-chip" data-loc="vao">MUA</button>
+          <button class="tb-chip" data-loc="thoat">THOÁT</button>
+          <button class="tb-chip" data-loc="tomtat">Tóm tắt</button>
+          <button class="tb-chip" data-loc="loi">Lỗi</button>
+        </div>
+        <div id="tbDS" class="tb-ds"></div>
+        <div class="tb-hang">
+          <button class="cobo-btn tb-btn tb-nguy" id="tbXoaLS">Xóa lịch sử</button>
+          <span class="tb-xn" id="tbXacNhan" hidden>Xóa hết?
+            <button class="cobo-btn tb-btn tb-nguy" id="tbXoaCo">Xóa</button>
+            <button class="cobo-btn tb-btn" id="tbXoaKhong">Hủy</button></span>
+        </div>
       </div>
     </div>
   </div>
@@ -264,14 +295,14 @@
     </div>
   </div>
 
-  <script src="storage.js?v=202611300714"></script>
-  <script src="ea-l5-engine.js?v=202611300714"></script>
-  <script src="ea-l5-data.js?v=202611300714"></script>
-  <script src="ea-f3-engine.js?v=202611300714"></script>
-  <script src="ea-f3-data.js?v=202611300714"></script>
-  <script src="ea-s1-engine.js?v=202611300714"></script>
-  <script src="ea-s1-data.js?v=202611300714"></script>
-  <script src="indicators.js?v=202611300714"></script>
-  <script src="app.js?v=202611300714"></script>
+  <script src="storage.js?v=202611300751"></script>
+  <script src="ea-l5-engine.js?v=202611300751"></script>
+  <script src="ea-l5-data.js?v=202611300751"></script>
+  <script src="ea-f3-engine.js?v=202611300751"></script>
+  <script src="ea-f3-data.js?v=202611300751"></script>
+  <script src="ea-s1-engine.js?v=202611300751"></script>
+  <script src="ea-s1-data.js?v=202611300751"></script>
+  <script src="indicators.js?v=202611300751"></script>
+  <script src="app.js?v=202611300751"></script>
 </body>
 </html>

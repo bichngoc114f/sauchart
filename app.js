@@ -5425,13 +5425,105 @@ async function tbLayReg() {
     return await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 5000))]);
   } catch (e) { return null; }
 }
+// ---- Tùy chọn loại thông báo (localStorage 'sauchart.pushPrefs') ----
+const TB_LOAI_PREF = ['vao', 'thoat', 'tomtat', 'loi'];
+function tbLayPrefs() {
+  const p = { vao: true, thoat: true, tomtat: true, loi: true };
+  try {
+    const o = JSON.parse(localStorage.getItem('sauchart.pushPrefs') || 'null');
+    if (o && typeof o === 'object') TB_LOAI_PREF.forEach((k) => { if (typeof o[k] === 'boolean') p[k] = o[k]; });
+  } catch (e) {}
+  return p;
+}
+let _tbSub = null;
+function tbVeMa() {
+  const ta = document.getElementById('tbMa');
+  if (!ta || !_tbSub) return;
+  const j = typeof _tbSub.toJSON === 'function' ? _tbSub.toJSON() : _tbSub;
+  ta.value = JSON.stringify({ ...j, prefs: tbLayPrefs() });
+  const tb = document.getElementById('tbCopyTB'); if (tb) tb.textContent = '';
+}
+
+// ---- Lịch sử thông báo: IndexedDB 'sauchart-push' / 'lichsu' (sw.js ghi, page đọc) ----
+function tbDbMo() {
+  return new Promise((ok, loi) => {
+    try {
+      const rq = indexedDB.open('sauchart-push', 1);
+      rq.onupgradeneeded = () => {
+        const db = rq.result;
+        if (!db.objectStoreNames.contains('lichsu')) db.createObjectStore('lichsu', { keyPath: 'id', autoIncrement: true });
+      };
+      rq.onsuccess = () => ok(rq.result);
+      rq.onerror = () => loi(rq.error);
+    } catch (e) { loi(e); }
+  });
+}
+async function tbDbChay(mode, fn) {
+  const db = await tbDbMo();
+  try {
+    return await new Promise((ok, loi) => {
+      const tx = db.transaction('lichsu', mode);
+      let kq;
+      kq = fn(tx.objectStore('lichsu'));
+      tx.oncomplete = () => ok(kq && 'result' in kq ? kq.result : undefined);
+      tx.onerror = tx.onabort = () => loi(tx.error);
+    });
+  } finally { db.close(); }
+}
+const tbLayLichSu = async () => ((await tbDbChay('readonly', (st) => st.getAll())) || []).sort((x, y) => (y.t - x.t) || (y.id - x.id));
+const tbThemLichSu = (rec) => tbDbChay('readwrite', (st) => st.add(rec));
+const tbXoaLichSu = () => tbDbChay('readwrite', (st) => st.clear());
+function tbDanhDauDaDoc() {
+  return tbDbChay('readwrite', (st) => {
+    const c = st.openCursor();
+    c.onsuccess = () => { const cur = c.result; if (cur) { if (!cur.value.daDoc) { const v = cur.value; v.daDoc = true; cur.update(v); } cur.continue(); } };
+  });
+}
+// Chấm đỏ/số trên nút chuông + chấm ở mục "Lịch sử"
+async function tbCapNhatBadge() {
+  let n = 0;
+  try { n = ((await tbDbChay('readonly', (st) => st.getAll())) || []).filter((r) => !r.daDoc).length; } catch (e) {}
+  const btn = document.getElementById('btnThongBao'); if (!btn) return;
+  let bd = btn.querySelector('.tb-badge');
+  if (!bd) { bd = document.createElement('span'); bd.className = 'tb-badge'; btn.appendChild(bd); }
+  bd.hidden = n <= 0;
+  bd.textContent = n > 99 ? '99+' : String(n);
+  const cham = document.getElementById('tbChamLS'); if (cham) cham.hidden = n <= 0;
+}
+const TB_NHAN = { vao: ['MUA', '#26a69a'], thoat: ['THOÁT', '#ef5350'], tomtat: ['Tóm tắt', '#42a5f5'], loi: ['Lỗi', '#ffa726'], thu: ['Thử', '#787b86'], khac: ['Khác', '#787b86'] };
+function tbGioVN(t) {
+  const d = new Date((Number(t) || 0) + 7 * 3600e3), p = (x) => String(x).padStart(2, '0');
+  return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+}
+let _tbLoc = 'all';
+async function tbVeLichSu() {
+  const ds = document.getElementById('tbDS'); if (!ds) return;
+  let all = [];
+  try { all = await tbLayLichSu(); } catch (e) {}
+  const list = _tbLoc === 'all' ? all : all.filter((r) => r.loai === _tbLoc);
+  ds.textContent = '';
+  if (!list.length) { const e = document.createElement('div'); e.className = 'tb-hd tb-rong'; e.textContent = 'Chưa có thông báo nào'; ds.appendChild(e); return; }
+  for (const r of list) {
+    const it = document.createElement('div'); it.className = 'tb-it';
+    const hd = document.createElement('div'); hd.className = 'tb-it-hd';
+    if (!r.daDoc) { const c = document.createElement('i'); c.className = 'tb-cham'; hd.appendChild(c); }
+    const g = document.createElement('span'); g.className = 'tb-gio'; g.textContent = tbGioVN(r.t); hd.appendChild(g);
+    const nh = TB_NHAN[r.loai] || TB_NHAN.khac;
+    const l = document.createElement('span'); l.className = 'tb-loai'; l.textContent = nh[0]; l.style.color = nh[1]; l.style.borderColor = nh[1]; hd.appendChild(l);
+    const ti = document.createElement('div'); ti.className = 'tb-it-ti'; ti.textContent = r.title || '';
+    const bo = document.createElement('div'); bo.className = 'tb-it-bo'; bo.textContent = r.body || '';
+    it.append(hd, ti, bo); ds.appendChild(it);
+  }
+}
+
 let _tbLanCapNhat = 0;
 async function tbCapNhat() {
   const $ = (id) => document.getElementById(id);
   const lan = ++_tbLanCapNhat;
   const tt = $('tbTrangThai');
-  $('tbHuongDan').hidden = true; $('tbChan').hidden = true; $('tbBat').hidden = true; $('tbKhuMa').hidden = true;
+  $('tbHuongDan').hidden = true; $('tbChan').hidden = true; $('tbBat').hidden = true; $('tbKhuMa').hidden = true; $('tbKhuMa2').hidden = true;
   $('tbCopyTB').textContent = '';
+  _tbSub = null;
   if (!tbDangStandalone()) {
     tt.textContent = 'Cần mở từ icon ngoài Màn hình chính';
     $('tbHuongDan').hidden = false;
@@ -5452,8 +5544,9 @@ async function tbCapNhat() {
   if (lan !== _tbLanCapNhat) return;
   if (sub && Notification.permission === 'granted') {
     tt.textContent = 'Đã bật';
-    $('tbMa').value = JSON.stringify(sub);
-    $('tbKhuMa').hidden = false;
+    _tbSub = sub;
+    tbVeMa();
+    $('tbKhuMa').hidden = false; $('tbKhuMa2').hidden = false;
   } else {
     tt.textContent = 'Chưa bật';
     $('tbBat').hidden = false;
@@ -5486,14 +5579,59 @@ async function tbBatThongBao(pQuyen) {
   const btn = document.getElementById('btnThongBao'), panel = document.getElementById('panelTB');
   if (!btn || !panel) return;
   const $ = (id) => document.getElementById(id);
-  btn.addEventListener('click', (e) => { e.stopPropagation(); tbBaoLoi(''); panel.hidden = false; tbCapNhat(); });
-  $('btnDongTB').onclick = () => { panel.hidden = true; };
+  const MAN = { menu: 'tbMenu', nd: 'tbManND', ls: 'tbManLS' };
+  const TIEU_DE = { menu: '🔔 Thông báo đẩy', nd: 'Nội dung cần thông báo', ls: 'Lịch sử thông báo' };
+  function hienMan(ten) {
+    for (const k in MAN) $(MAN[k]).hidden = k !== ten;
+    $('tbTieuDe').textContent = TIEU_DE[ten];
+    $('tbQuayLai').hidden = ten === 'menu';
+    $('tbXacNhan').hidden = true; $('tbXoaLS').hidden = false;
+    tbBaoLoi('');
+    if (ten === 'nd') tbCapNhat();
+    if (ten === 'ls') moLichSu();
+  }
+  async function moLichSu() {
+    await tbVeLichSu();            // vẽ trước (còn chấm chưa đọc) rồi mới đánh dấu đã đọc
+    try { await tbDanhDauDaDoc(); } catch (e) {}
+    tbCapNhatBadge();
+  }
+  btn.addEventListener('click', (e) => { e.stopPropagation(); panel.hidden = false; hienMan('menu'); tbCapNhatBadge(); });
+  $('btnDongTB').onclick = () => { panel.hidden = true; tbCapNhatBadge(); };
+  $('tbQuayLai').onclick = () => hienMan('menu');
+  $('tbMucND').onclick = () => hienMan('nd');
+  $('tbMucLS').onclick = () => hienMan('ls');
   document.addEventListener('click', (e) => {
     if (panel.hidden) return;
     const trong = e.composedPath ? e.composedPath().includes(panel.querySelector('.panel-box')) : false;
     if (!trong && e.target !== btn) panel.hidden = true;
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) panel.hidden = true; });
+
+  // Công tắc loại thông báo
+  const prefs = tbLayPrefs();
+  panel.querySelectorAll('input[data-pref]').forEach((cb) => {
+    cb.checked = prefs[cb.dataset.pref] !== false;
+    cb.addEventListener('change', () => {
+      const p = tbLayPrefs(); p[cb.dataset.pref] = cb.checked;
+      try { localStorage.setItem('sauchart.pushPrefs', JSON.stringify(p)); } catch (e) {}
+      tbVeMa();
+    });
+  });
+
+  // Lịch sử: chip lọc + xóa (xác nhận ngay trong khung)
+  $('tbChips').addEventListener('click', (e) => {
+    const c = e.target.closest('.tb-chip'); if (!c) return;
+    _tbLoc = c.dataset.loc;
+    $('tbChips').querySelectorAll('.tb-chip').forEach((x) => x.classList.toggle('active', x === c));
+    tbVeLichSu();
+  });
+  $('tbXoaLS').onclick = () => { $('tbXoaLS').hidden = true; $('tbXacNhan').hidden = false; };
+  $('tbXoaKhong').onclick = () => { $('tbXacNhan').hidden = true; $('tbXoaLS').hidden = false; };
+  $('tbXoaCo').onclick = async () => {
+    try { await tbXoaLichSu(); } catch (e) {}
+    $('tbXacNhan').hidden = true; $('tbXoaLS').hidden = false;
+    tbVeLichSu(); tbCapNhatBadge();
+  };
 
   // Phải gọi requestPermission NGAY trong phản hồi thao tác bấm (iOS yêu cầu), rồi mới xử lý bất đồng bộ
   $('tbBat').onclick = () => {
@@ -5512,6 +5650,7 @@ async function tbBatThongBao(pQuyen) {
     try {
       const reg = await tbLayReg();
       if (!reg) throw new Error('Service worker chưa sẵn sàng');
+      try { await tbThemLichSu({ t: Date.now(), title: 'Sâu Chart', body: 'Thông báo thử thành công', loai: 'thu', daDoc: true }); } catch (e) {}
       await reg.showNotification('Sâu Chart', { body: 'Thông báo thử thành công', icon: 'icon-180.png' });
     } catch (e) { tbBaoLoi('Không gửi thử được: ' + (e && e.message ? e.message : e)); }
   };
@@ -5524,6 +5663,12 @@ async function tbBatThongBao(pQuyen) {
     } catch (e) { tbBaoLoi('Không tắt được: ' + (e && e.message ? e.message : e)); }
     tbCapNhat();
   };
+
+  // Chấm chưa đọc: cập nhật khi mở app và khi quay lại app
+  tbCapNhatBadge();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tbCapNhatBadge(); if (!panel.hidden && !$('tbManLS').hidden) tbVeLichSu(); } });
+  window.addEventListener('focus', tbCapNhatBadge);
+  window.addEventListener('pageshow', tbCapNhatBadge);
 }());
 
 // storage.js gọi khi vừa khôi phục dữ liệu Fib từ IndexedDB sau khi app đã chạy
