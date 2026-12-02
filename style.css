@@ -763,3 +763,6 @@ button { font-family: inherit; }
   padding: 8px; font-size: 11px; font-family: ui-monospace, Menlo, monospace;
   -webkit-user-select: text; user-select: text;
 }
+
+/* USDT.D: ghi chú nguồn dữ liệu */
+.usdtd-note { position: absolute; left: 8px; bottom: 30px; z-index: 5; max-width: 60%; font-size: 10px; line-height: 1.3; color: var(--muted); pointer-events: none; }

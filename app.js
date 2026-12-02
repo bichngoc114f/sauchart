@@ -62,6 +62,11 @@ const KHUNG_GIO_VN = [
   ['h4', 'H4'], ['1d', 'D'], ['2d', '2D'], ['3d', '3D'], ['1w', 'W'], ['2w', '2W'], ['1M', 'M'],
 ];
 
+// USDT.D (USDT Dominance): chỉ số ước tính từ CoinGecko, chỉ có giá đóng cửa theo ngày → khung 1D/1W
+const MA_USDTD = 'USDT.D';
+const KHUNG_GIO_USDTD = [['1d', '1D'], ['1w', '1W']];
+const laUsdtD = (ma) => ma === MA_USDTD;
+
 const CUM_MA_PERIODS = [34, 55, 89, 144, 233, 377, 610, 987];
 
 // Vùng co bó: 5 khung, cùng 8 SMA, soDuong (K) khác nhau
@@ -875,7 +880,7 @@ function moKetNoiRealtime(ma, khung) {
 // WS phụ nhận kline 1h để phát hiện nến H1 đóng → kích hoạt tính lại cobo + EA
 function moWsH1Auto(ma) {
   if (wsH1Auto) { wsH1Auto.onclose = null; wsH1Auto.close(); wsH1Auto = null; }
-  if (DANH_SACH_VN.find(x => x.ma === ma)) return;
+  if (DANH_SACH_VN.find(x => x.ma === ma) || laUsdtD(ma)) return;
   const ws = new WebSocket(`${WS_BASE}/ws/${ma.toLowerCase()}@kline_1h`);
   wsH1Auto = ws;
   ws.onmessage = (event) => { if (JSON.parse(event.data).k.x) autoLamMoi(ma); };
@@ -888,6 +893,8 @@ function dinhDangGia(g) {
   const soLe = g >= 1000 ? 2 : g >= 1 ? 4 : 6;
   return g.toLocaleString('en-US', { minimumFractionDigits: soLe, maximumFractionDigits: soLe });
 }
+// Giá ghi trên tiêu đề/nhãn: USDT.D là phần trăm
+const giaHienThi = (g) => (laUsdtD(maHienTai) && g != null ? g.toFixed(2) + '%' : dinhDangGia(g));
 const so = (v, le = 2) => (v == null ? '—' : v.toFixed(le));
 
 function datTrangThai(text, loai) {
@@ -947,7 +954,7 @@ function capNhatLegend(i) {
 
 const khungLabel = () => {
   const infoVN = DANH_SACH_VN.find((x) => x.ma === maHienTai);
-  const list = infoVN ? KHUNG_GIO_VN : KHUNG_GIO;
+  const list = laUsdtD(maHienTai) ? KHUNG_GIO_USDTD : (infoVN ? KHUNG_GIO_VN : KHUNG_GIO);
   return (list.find((x) => x[0] === khungHienTai) || [khungHienTai, khungHienTai])[1];
 };
 
@@ -1203,9 +1210,19 @@ async function napBieuDo() {
   if (wsNen) { wsNen.onclose = null; wsNen.close(); wsNen = null; }
 
   const infoVN = DANH_SACH_VN.find((x) => x.ma === maHienTai);
+  const laUD = laUsdtD(maHienTai);
+  usdtdHienGhiChu(laUD);
+  let usdtdCu = false;
   try {
     let nen, tienTo = [];
-    if (infoVN) {
+    if (laUD) {
+      datTrangThai('Đang tải USDT.D...');
+      const r = await usdtdLay();
+      usdtdCu = r.cu;
+      nen = usdtdNen(r.diem, khungHienTai);
+      if (!nen.length) throw new Error('Không có dữ liệu USDT.D');
+      usdtdCapNhatHang(r.diem);
+    } else if (infoVN) {
       if (khungHienTai === '2d') {
         const d = await S1Data.layNenD(maHienTai);
         const bars2d = S1.gopKhung(d, '2D');
@@ -1239,8 +1256,11 @@ async function napBieuDo() {
     _maDaNap = maHienTai;
     if (doiMa) datLaiThangGia(); else datLaiThangGiaNeuLech();
     capNhatLegend(duLieuNen.length - 1);
-    document.getElementById('symbolPrice').textContent = dinhDangGia(nen[nen.length - 1].close);
-    if (!infoVN) {
+    document.getElementById('symbolPrice').textContent = giaHienThi(nen[nen.length - 1].close);
+    if (laUD) {
+      if (usdtdCu) datTrangThai('Không tải được USDT.D, thử lại sau (đang dùng dữ liệu cũ)', 'err');
+      else datTrangThai('CoinGecko · USDT.D ước tính', 'ok');
+    } else if (!infoVN) {
       moKetNoiRealtime(maHienTai, khungHienTai === '2w' ? '1w' : khungHienTai);
       moWsH1Auto(maHienTai);
       autoLamMoiLuc = Date.now();
@@ -1249,7 +1269,7 @@ async function napBieuDo() {
     batDauNhanGia();
     veNutEA();
     veNutCoBo();
-    if (coboBat && !infoVN) {
+    if (coboBat && !infoVN && !laUD) {
       const needSMA = coboLoai !== 1;
       const needBB  = coboLoai !== 0;
       const hasSMA  = !!coboKetQua[maHienTai];
@@ -1279,7 +1299,7 @@ async function napBieuDo() {
 // Tải thêm nến cũ khi người dùng kéo sang trái (chỉ cho crypto / Binance)
 async function taiThemNenCu() {
   if (dangTaiThem || daHetLichSu) return;
-  if (DANH_SACH_VN.find(x => x.ma === maHienTai)) return;
+  if (DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai)) return;
   if (!duLieuNen.length) return;
 
   dangTaiThem = true;
@@ -1657,7 +1677,7 @@ function coboTinhBitmask() {
   coboCombMask = new Array(duLieuNen.length).fill(0);
   coboSmaShiftMask = new Array(duLieuNen.length).fill(0);
   if (!coboBat || !duLieuNen.length) return;
-  if (DANH_SACH_VN.find(x => x.ma === maHienTai)) return;
+  if (DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai)) return;
   const kq = coboKetQua[maHienTai];
   const bbKq = coboBBKetQua[maHienTai];
   const khungMs = _coboKhungMs();
@@ -1765,13 +1785,13 @@ function coboTinhBitmask() {
 
 function coboVe() {
   if (coboPrim) { try { nenSeries.detachPrimitive(coboPrim); } catch(e){} coboPrim = null; }
-  if (!coboBat || DANH_SACH_VN.find(x => x.ma === maHienTai)) return;
+  if (!coboBat || DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai)) return;
   coboPrim = new CoboPrimitive();
   nenSeries.attachPrimitive(coboPrim);
 }
 
 async function coboBBTinh(ma) {
-  if (DANH_SACH_VN.find(x => x.ma === ma)) return;
+  if (DANH_SACH_VN.find(x => x.ma === ma) || laUsdtD(ma)) return;
   const TU = Date.UTC(2019, 6, 1);
   const rawBars = await L5Data.layKhung(ma, '1d', TU);
   const nowMs = Date.now();
@@ -1783,7 +1803,7 @@ async function coboBBTinh(ma) {
 
 async function _coboEnsureBB(ma) {
   if (coboBBKetQua[ma]) return;
-  if (DANH_SACH_VN.find(x => x.ma === ma)) return;
+  if (DANH_SACH_VN.find(x => x.ma === ma) || laUsdtD(ma)) return;
   datTrangThai('Đang tính vùng co bó BB…');
   try {
     await coboBBTinh(ma);
@@ -1887,7 +1907,7 @@ function _coboVeBangComb(el) {
 function coboVeBang() {
   const el = document.getElementById('coboBang');
   if (!el) return;
-  const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai);
+  const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai);
   if (isVN || !coboBat) {
     el.innerHTML = '<div style="color:#888;font-size:12px;padding:4px 0">Chưa có dữ liệu</div>';
     return;
@@ -1967,10 +1987,10 @@ function coboVeBang() {
 function veNutCoBo() {
   const btn = document.getElementById('btnCoBo');
   if (!btn) return;
-  const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai);
+  const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai);
   btn.disabled = isVN;
   btn.style.opacity = isVN ? '0.4' : '';
-  btn.title = isVN ? 'Chỉ hỗ trợ crypto' : '';
+  btn.title = laUsdtD(maHienTai) ? 'Không áp dụng cho USDT.D' : (isVN ? 'Chỉ hỗ trợ crypto' : '');
   btn.classList.toggle('active', coboBat && !isVN);
 }
 
@@ -1978,7 +1998,7 @@ function coboLapLich() {
   if (coboTimer) clearInterval(coboTimer);
   coboTimer = setInterval(async () => {
     if (!coboBat || coboLoading) return;
-    if (DANH_SACH_VN.find(x => x.ma === maHienTai)) return;
+    if (DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai)) return;
     const ma = maHienTai;
     const prevH1T = coboKetQua[ma]?.lastH1T || 0;
     if (coboLoai !== 1) await coboTinh(ma);
@@ -1994,7 +2014,7 @@ function coboLapLich() {
 async function autoLamMoi(ma) {
   autoLamMoiLuc = Date.now();
   if (ma !== maHienTai) return;
-  if (DANH_SACH_VN.find(x => x.ma === ma)) return;
+  if (DANH_SACH_VN.find(x => x.ma === ma) || laUsdtD(ma)) return;
   if (coboBat && !coboLoading) {
     const loads = [];
     if (coboLoai !== 1) loads.push(coboTinh(ma));
@@ -2017,7 +2037,7 @@ function khoiDongCoBoPanel() {
   if (!panel || !btn) return;
 
   btn.onclick = async () => {
-    const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai);
+    const isVN = !!DANH_SACH_VN.find(x => x.ma === maHienTai) || laUsdtD(maHienTai);
     if (isVN) return;
     coboBat = !coboBat;
     ghiBoNho('coboBat_v3', coboBat);
@@ -2198,10 +2218,10 @@ function moMenuKhung() {
 }
 function veNutKhungGio() {
   const infoVN = DANH_SACH_VN.find((x) => x.ma === maHienTai);
-  const list = infoVN ? KHUNG_GIO_VN : KHUNG_GIO;
+  const list = laUsdtD(maHienTai) ? KHUNG_GIO_USDTD : (infoVN ? KHUNG_GIO_VN : KHUNG_GIO);
   // Nếu khung hiện tại không có trong danh sách mới → reset về mặc định
   if (!list.some((x) => x[0] === khungHienTai)) {
-    khungHienTai = list[1][0]; // '1d' cho VN, '1d' cho crypto
+    khungHienTai = '1d'; // '1d' có trong cả 3 danh sách
   }
   const btn = document.getElementById('btnKhung'), menu = document.getElementById('tfMenu');
   if (!btn || !menu) return;
@@ -2255,6 +2275,116 @@ function taoWlRow(box, ma, ten, nhan) {
   box.appendChild(row);
 }
 
+// ---------- USDT.D (USDT Dominance) ----------
+// Nguồn: CoinGecko (không cần khóa). Lịch sử = vốn hóa USDT ÷ (tổng vốn hóa 10 coin × k) × 100, với
+// k = tổng vốn hóa thị trường hiện tại ÷ tổng vốn hóa 10 coin hiện tại (ước tính). Điểm cuối = số thật market_cap_percentage.usdt.
+const USDTD_COINS = ['tether', 'bitcoin', 'ethereum', 'ripple', 'binancecoin', 'solana', 'usd-coin', 'tron', 'dogecoin', 'cardano'];
+const USDTD_CACHE_KEY = 'sauchart.usdtd';
+const USDTD_TTL = 6 * 3600 * 1000;
+const USDTD_API = 'https://api.coingecko.com/api/v3';
+let _usdtdDangTai = null;
+
+function usdtdDocCache() {
+  try {
+    const o = JSON.parse(localStorage.getItem(USDTD_CACHE_KEY) || 'null');
+    if (o && o.ts && Array.isArray(o.diem) && o.diem.length > 1 && o.diem.every((p) => p && p.t > 0 && p.v > 0)) return o;
+  } catch (e) {}
+  return null;
+}
+const usdtdNgu = (ms) => new Promise((r) => setTimeout(r, ms));
+// HTTP 429 → chờ 15 giây rồi thử lại, tối đa 3 lần thử lại
+async function usdtdGoi(url) {
+  for (let lan = 0; ; lan++) {
+    const res = await fetch(url);
+    if (res.status === 429 && lan < 3) { await usdtdNgu(15000); continue; }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+}
+// Hàm thuần: glob = JSON /global, chuoi = {idCoin: market_caps[[ms, vốn hóa]]} → [{t: ms 00:00 UTC, v: %}]
+function usdtdTinh(glob, chuoi) {
+  const ngay = (ms) => Math.floor(ms / 86400000) * 86400000;
+  const theoNgay = {};
+  USDTD_COINS.forEach((id) => {
+    const m = new Map();
+    (chuoi[id] || []).forEach(([t, c]) => { if (c > 0) m.set(ngay(t), c); });   // cùng ngày: điểm sau đè điểm trước
+    theoNgay[id] = m;
+  });
+  const days = [...theoNgay.tether.keys()].filter((d) => USDTD_COINS.every((id) => theoNgay[id].has(d))).sort((a, b) => a - b);
+  if (days.length < 2) throw new Error('thiếu dữ liệu');
+  const tong = (d) => USDTD_COINS.reduce((s, id) => s + theoNgay[id].get(d), 0);
+  const tongThiTruong = glob && glob.data && glob.data.total_market_cap && glob.data.total_market_cap.usd;
+  const thuc = glob && glob.data && glob.data.market_cap_percentage && glob.data.market_cap_percentage.usdt;
+  if (!(tongThiTruong > 0) || !(thuc > 0)) throw new Error('thiếu dữ liệu global');
+  const k = tongThiTruong / tong(days[days.length - 1]);
+  const diem = days.map((d) => ({ t: d, v: (theoNgay.tether.get(d) / (tong(d) * k)) * 100 }));
+  const homNay = ngay(Date.now());
+  if (diem[diem.length - 1].t < homNay) diem.push({ t: homNay, v: thuc }); else diem[diem.length - 1].v = thuc;
+  return diem;
+}
+// Trả {diem, cu}; cu = true khi tải lỗi và phải dùng cache cũ. Hết cache mà lỗi → ném lỗi.
+async function usdtdLay() {
+  const cache = usdtdDocCache();
+  if (cache && Date.now() - cache.ts < USDTD_TTL) return { diem: cache.diem, cu: false };
+  if (_usdtdDangTai) return _usdtdDangTai;
+  _usdtdDangTai = (async () => {
+    try {
+      const glob = await usdtdGoi(USDTD_API + '/global');
+      const chuoi = {};
+      for (const id of USDTD_COINS) {            // tuần tự, cách nhau ~2,5 giây (giới hạn tốc độ CoinGecko)
+        await usdtdNgu(2500);
+        const j = await usdtdGoi(`${USDTD_API}/coins/${id}/market_chart?vs_currency=usd&days=365&interval=daily`);
+        chuoi[id] = (j && j.market_caps) || [];
+      }
+      const diem = usdtdTinh(glob, chuoi);
+      try { localStorage.setItem(USDTD_CACHE_KEY, JSON.stringify({ ts: Date.now(), diem })); } catch (e) {}
+      return { diem, cu: false };
+    } catch (e) {
+      console.warn('USDT.D lỗi:', e);
+      if (cache) return { diem: cache.diem, cu: true };
+      throw new Error('Không tải được USDT.D, thử lại sau');
+    } finally { _usdtdDangTai = null; }
+  })();
+  return _usdtdDangTai;
+}
+// Chỉ có giá đóng cửa theo ngày → nến giả: open = đóng cửa ngày trước, high/low = max/min(open, close); khối lượng 0.
+// 1W gộp từ ngày (tuần bắt đầu thứ Hai 00:00 UTC như Binance). time = giây UTC + LECH_GIO như crypto.
+function usdtdNen(diem, khung) {
+  const ngay = diem.map((p, i) => {
+    const o = i > 0 ? diem[i - 1].v : p.v;
+    return { s: p.t / 1000, open: o, high: Math.max(o, p.v), low: Math.min(o, p.v), close: p.v };
+  });
+  let out = ngay;
+  if (khung === '1w') {
+    const m = new Map();
+    for (const b of ngay) {
+      const k = Math.floor((b.s - 345600) / 604800) * 604800 + 345600;
+      const e = m.get(k);
+      if (!e) m.set(k, { s: k, open: b.open, high: b.high, low: b.low, close: b.close });
+      else { e.high = Math.max(e.high, b.high); e.low = Math.min(e.low, b.low); e.close = b.close; }
+    }
+    out = [...m.values()];
+  }
+  return out.map((b) => ({ time: b.s + LECH_GIO, open: b.open, high: b.high, low: b.low, close: b.close, volume: 0 }));
+}
+function usdtdCapNhatHang(diem) {
+  const row = document.getElementById('wl-' + MA_USDTD);
+  if (!row || !diem || !diem.length) return;
+  const cuoi = diem[diem.length - 1].v, truoc = diem.length > 1 ? diem[diem.length - 2].v : null;
+  const pct = truoc ? ((cuoi - truoc) / truoc) * 100 : null;   // so với hôm trước
+  const cls = pct === null ? '' : (pct >= 0 ? 'up' : 'down');
+  const g = row.querySelector('.price'), p = row.querySelector('.pct');
+  g.textContent = cuoi.toFixed(2) + '%'; g.className = 'price ' + cls;
+  p.textContent = pct === null ? '–' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%'; p.className = 'pct ' + cls;
+  p.title = 'So với hôm trước';
+}
+// Không tự gọi CoinGecko lúc khởi động: hàng watchlist chỉ hiện từ cache; tải mới khi mở biểu đồ USDT.D
+function usdtdHangTuCache() { const c = usdtdDocCache(); if (c) usdtdCapNhatHang(c.diem); }
+function usdtdHienGhiChu(hien) {
+  const el = document.getElementById('usdtdNote');
+  if (el) el.style.display = hien ? '' : 'none';
+}
+
 function veWatchlist() {
   const box = document.getElementById('watchlist');
   box.innerHTML = '';
@@ -2272,6 +2402,14 @@ function veWatchlist() {
   hVN.textContent = 'VN30';
   box.appendChild(hVN);
   DANH_SACH_VN.forEach(({ ma, ten }) => taoWlRow(box, ma, ten, ma));
+
+  // --- CHỈ SỐ ---
+  const hCS = document.createElement('div');
+  hCS.className = 'wl-header';
+  hCS.textContent = 'CHỈ SỐ';
+  box.appendChild(hCS);
+  taoWlRow(box, MA_USDTD, 'USDT Dominance', MA_USDTD);
+  usdtdHangTuCache();
 }
 
 let timerGiaVN = null;
@@ -2330,7 +2468,7 @@ function _lastTradingDayOfMonth(year, month0) {
 // Tính thời điểm đóng cửa nến hiện tại; trả về { secs, nghỉ }
 // secs = số giây thực UTC còn lại đến khi nến đóng; nghỉ = true nếu ngoài giờ VN
 function tinhKetThucNen() {
-  if (!duLieuNen.length) return null;
+  if (!duLieuNen.length || laUsdtD(maHienTai)) return null;
   const last = duLieuNen[duLieuNen.length - 1];
   const nowUTC = Date.now() / 1000;
   const isVN = !!DANH_SACH_VN.find((x) => x.ma === maHienTai);
@@ -2419,7 +2557,7 @@ function capNhatNhanGia() {
   const tang = last.close >= last.open;
   giaEl.style.background = tang ? MAU.tang : MAU.giam;
   giaEl.style.color = '#1d1f28';
-  giaEl.textContent = dinhDangGia(last.close);
+  giaEl.textContent = giaHienThi(last.close);
 
   // Đếm ngược
   const kt = tinhKetThucNen();
@@ -3269,6 +3407,11 @@ function eaLapLichLamMoi() {
 function veNutEA() {
   const btn = document.getElementById('btnEA');
   if (!btn) return;
+  if (laUsdtD(maHienTai)) {   // USDT.D không có EA: tắt nút, không báo lỗi
+    btn.disabled = true; btn.style.opacity = '0.4'; btn.title = 'Không áp dụng cho USDT.D';
+    const pEA = document.getElementById('panelEA'); if (pEA) pEA.hidden = true;
+    return;
+  }
   btn.disabled = false;
   btn.style.opacity = '';
   btn.title = '';
