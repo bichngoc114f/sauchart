@@ -64,7 +64,9 @@ const KHUNG_GIO_VN = [
 
 // USDT.D (USDT Dominance): chỉ số ước tính từ CoinGecko, chỉ có giá đóng cửa theo ngày → khung 1D/1W
 const MA_USDTD = 'USDT.D';
-const KHUNG_GIO_USDTD = [['1d', '1D'], ['1w', '1W']];
+const KHUNG_GIO_USDTD = [['1h', '1H'], ['2h', '2H'], ['4h', '4H'], ['6h', '6H'], ['12h', '12H'], ['1d', '1D'], ['1w', '1W']];
+const USDTD_SO_GIO = { '1h': 1, '2h': 2, '4h': 4, '6h': 6, '12h': 12 };   // khung giờ → số giờ mỗi nến
+const usdtdLaKhungGio = (k) => Object.prototype.hasOwnProperty.call(USDTD_SO_GIO, k);
 const laUsdtD = (ma) => ma === MA_USDTD;
 
 const CUM_MA_PERIODS = [34, 55, 89, 144, 233, 377, 610, 987];
@@ -1217,14 +1219,19 @@ async function napBieuDo() {
     let nen, tienTo = [];
     if (laUD) {
       document.getElementById('symbolPrice').textContent = '—';
-      datTrangThai('Đang tải USDT.D...');
+      const khungGio = usdtdLaKhungGio(khungHienTai);
+      const chuCho = khungGio ? 'Đang tải dữ liệu giờ cho USDT.D...' : 'Đang tải USDT.D...';
+      datTrangThai(chuCho);
       _usdtdBaoFn = (txt) => { if (toi === phien) { datTrangThai(txt); usdtdHienGhiChu(true, txt); } };
       let r;
-      try { r = await usdtdLay(); } finally { _usdtdBaoFn = null; if (toi === phien) usdtdHienGhiChu(true); }
+      try {
+        if (khungGio) usdtdHienGhiChu(true, chuCho);
+        r = khungGio ? await usdtdLayGio() : await usdtdLay();   // chưa xong thì chờ rồi tự vẽ (nếu vẫn là phiên này)
+      } finally { _usdtdBaoFn = null; if (toi === phien) usdtdHienGhiChu(true); }
       usdtdCu = r.cu;
-      nen = usdtdNen(r.diem, khungHienTai);
+      nen = khungGio ? usdtdNenGio(r.diem, khungHienTai) : usdtdNen(r.diem, khungHienTai);
       if (!nen.length) throw new Error('Không có dữ liệu USDT.D');
-      usdtdCapNhatHang(r.diem);
+      if (!khungGio) usdtdCapNhatHang(r.diem);
     } else if (infoVN) {
       if (khungHienTai === '2d') {
         const d = await S1Data.layNenD(maHienTai);
@@ -2290,7 +2297,11 @@ const USDTD_COIN_KEY = 'sauchart.usdtd.coin.';
 const USDTD_GIAN_CACH = 12000;                // khoảng cách giữa 2 lần gọi mạng
 const USDTD_CHO_429 = 60000;                  // chờ khi bị giới hạn tốc độ
 const USDTD_THU_LAI = 4;
-const USDTD_GHI_CHU = 'USDT.D ước tính từ top 8 coin; điểm cuối là số thật CoinGecko. Không có khối lượng nên VWAP không hiển thị.';
+const USDTD_GHI_CHU = 'USDT.D ước tính từ top 8 coin; khung giờ có tối đa 90 ngày; điểm cuối là số thật CoinGecko. Không có khối lượng nên VWAP không hiển thị.';
+const USDTD_GIO_KEY = 'sauchart.usdtd.h.';
+const USDTD_GIO_TTL = 3 * 3600 * 1000;          // cache từng coin (dữ liệu giờ)
+let _usdtdGlobCuoi = null;                       // {glob, ts}: /global dùng lại ≤ 10 phút giữa bản ngày và bản giờ
+let _usdtdHangDoi = Promise.resolve();           // hàng đợi: mọi lần gọi CoinGecko chạy lần lượt (bản ngày và bản giờ không gọi chồng nhau)
 const USDTD_API = 'https://api.coingecko.com/api/v3';
 let _usdtdDangTai = null;
 
@@ -2308,7 +2319,12 @@ function usdtdBao(txt) { _usdtdBaoCuoi = txt; if (_usdtdBaoFn) _usdtdBaoFn(txt);
 let _usdtdLanGoiCuoi = 0;
 // CoinGecko gói miễn phí khi quá tốc độ trả 429 KHÔNG kèm header CORS → fetch ném TypeError thay vì trả status.
 // Coi TypeError và 429 đều là "bị giới hạn tốc độ": chờ 60 giây rồi thử lại (tối đa 4 lần). Mọi lần gọi cách nhau ≥ 12 giây.
-async function usdtdGoi(url, nhan) {
+function usdtdGoi(url, nhan) {
+  const p = _usdtdHangDoi.then(() => usdtdGoiThat(url, nhan));
+  _usdtdHangDoi = p.catch(() => {});
+  return p;
+}
+async function usdtdGoiThat(url, nhan) {
   for (let lan = 0; ; lan++) {
     const cho = _usdtdLanGoiCuoi + USDTD_GIAN_CACH - Date.now();
     if (cho > 0) await usdtdNgu(cho);
@@ -2377,8 +2393,10 @@ async function usdtdLay() {
       }
       usdtdBao(`Đang tải USDT.D ${xong}/${USDTD_COINS.length} (tổng thị trường)...`);
       const glob = await usdtdGoi(USDTD_API + '/global', 'Đang tải USDT.D (tổng thị trường)...');
+      _usdtdGlobCuoi = { glob, ts: Date.now() };
       const diem = usdtdTinh(glob, chuoi);
       try { localStorage.setItem(USDTD_CACHE_KEY, JSON.stringify({ ts: Date.now(), diem })); } catch (e) {}
+      setTimeout(usdtdTaiGioNgam, 0);   // xong bản ngày → tải ngầm bản giờ
       return { diem, cu: false };
     } catch (e) {
       console.warn('USDT.D lỗi:', e);
@@ -2392,9 +2410,115 @@ async function usdtdLay() {
 function usdtdTaiNgam() {
   setTimeout(async () => {
     const c = usdtdDocCache();
-    if (c && Date.now() - c.ts < USDTD_COIN_TTL) return;
-    try { const r = await usdtdLay(); if (!r.cu) usdtdCapNhatHang(r.diem); } catch (e) {}
+    if (!c || Date.now() - c.ts >= USDTD_COIN_TTL) {
+      try { const r = await usdtdLay(); if (!r.cu) usdtdCapNhatHang(r.diem); } catch (e) {}
+    }
+    usdtdTaiGioNgam();
   }, 20000);
+}
+
+// ---- Dữ liệu GIỜ (khung 1H/2H/4H/6H/12H): market_chart days=90 (không interval) → ~2161 điểm theo giờ ----
+let _usdtdDangTaiGio = null, _usdtdGioKq = null;
+const _usdtdGioMem = {};   // id → {t, caps}: giữ trong bộ nhớ phòng khi localStorage đầy
+function usdtdDocGio(id) {
+  let o = _usdtdGioMem[id];
+  if (!o) { try { o = JSON.parse(localStorage.getItem(USDTD_GIO_KEY + id) || 'null'); } catch (e) { o = null; } }
+  return o && o.t && Date.now() - o.t < USDTD_GIO_TTL && Array.isArray(o.caps) && o.caps.length > 1 ? o.caps : null;
+}
+function usdtdLuuGio(id, caps) {
+  const t = Date.now();
+  _usdtdGioMem[id] = { t, caps };
+  try { localStorage.setItem(USDTD_GIO_KEY + id, JSON.stringify({ t, caps })); return; } catch (e) {}
+  // Vượt hạn mức localStorage → cắt còn 60 ngày gần nhất; vẫn lỗi thì chỉ giữ trong bộ nhớ
+  const moc = caps[caps.length - 1][0] - 60 * 86400000;
+  try { localStorage.setItem(USDTD_GIO_KEY + id, JSON.stringify({ t, caps: caps.filter((c) => c[0] >= moc) })); }
+  catch (e) { try { localStorage.removeItem(USDTD_GIO_KEY + id); } catch (e2) {} }
+}
+const usdtdCanGio = () => USDTD_COINS.some((id) => !usdtdDocGio(id));
+// Hàm thuần: ghép theo mốc giờ UTC (làm tròn xuống đầu giờ); coin thiếu điểm ở giờ nào thì dùng giá trị gần nhất trước đó.
+function usdtdTinhGio(glob, chuoi) {
+  const H = 3600000;
+  const ds = USDTD_COINS.map((id) => {
+    const m = new Map();
+    (chuoi[id] || []).forEach(([t, c]) => { if (c > 0) m.set(Math.floor(t / H) * H, c); });
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  });
+  if (ds.some((a) => a.length < 2)) throw new Error('thiếu dữ liệu giờ');
+  const tongThiTruong = glob && glob.data && glob.data.total_market_cap && glob.data.total_market_cap.usd;
+  const thuc = glob && glob.data && glob.data.market_cap_percentage && glob.data.market_cap_percentage.usdt;
+  if (!(tongThiTruong > 0) || !(thuc > 0)) throw new Error('thiếu dữ liệu global');
+  const bd = Math.max(...ds.map((a) => a[0][0]));
+  const kt = Math.max(...ds.map((a) => a[a.length - 1][0]));
+  const idx = ds.map(() => 0);
+  const gio = [];
+  for (let h = bd; h <= kt; h += H) {
+    let tong = 0, tether = 0;
+    ds.forEach((a, j) => {
+      while (idx[j] + 1 < a.length && a[idx[j] + 1][0] <= h) idx[j]++;
+      tong += a[idx[j]][1];
+      if (USDTD_COINS[j] === 'tether') tether = a[idx[j]][1];
+    });
+    gio.push({ t: h, tether, tong });
+  }
+  if (gio.length < 2) throw new Error('thiếu dữ liệu giờ');
+  const k = tongThiTruong / gio[gio.length - 1].tong;
+  const diem = gio.map((g) => ({ t: g.t, v: (g.tether / (g.tong * k)) * 100 }));
+  const homGio = Math.floor(Date.now() / H) * H;
+  if (diem[diem.length - 1].t < homGio) diem.push({ t: homGio, v: thuc }); else diem[diem.length - 1].v = thuc;
+  return diem;
+}
+async function usdtdLayGio() {
+  if (_usdtdGioKq && Date.now() - _usdtdGioKq.ts < 600000) return { diem: _usdtdGioKq.diem, cu: false };
+  if (_usdtdDangTaiGio) { if (_usdtdBaoCuoi) usdtdBao(_usdtdBaoCuoi); return _usdtdDangTaiGio; }
+  _usdtdDangTaiGio = (async () => {
+    try {
+      const chuoi = {};
+      for (const id of USDTD_COINS) {
+        const c = usdtdDocGio(id);
+        if (c) { chuoi[id] = c; continue; }
+        const nhan = `Đang tải USDT.D (giờ) ${USDTD_COINS.indexOf(id) + 1}/${USDTD_COINS.length}...`;
+        usdtdBao(nhan);
+        const j = await usdtdGoi(`${USDTD_API}/coins/${id}/market_chart?vs_currency=usd&days=90`, nhan);
+        const caps = (j && j.market_caps) || [];
+        if (caps.length > 1) usdtdLuuGio(id, caps);
+        chuoi[id] = caps;
+      }
+      let glob = _usdtdGlobCuoi && Date.now() - _usdtdGlobCuoi.ts < 600000 ? _usdtdGlobCuoi.glob : null;
+      if (!glob) {
+        usdtdBao('Đang tải USDT.D (giờ, tổng thị trường)...');
+        glob = await usdtdGoi(USDTD_API + '/global', 'Đang tải USDT.D (giờ, tổng thị trường)...');
+        _usdtdGlobCuoi = { glob, ts: Date.now() };
+      }
+      const diem = usdtdTinhGio(glob, chuoi);
+      _usdtdGioKq = { diem, ts: Date.now() };
+      return { diem, cu: false };
+    } catch (e) {
+      console.warn('USDT.D (giờ) lỗi:', e);
+      if (_usdtdGioKq) return { diem: _usdtdGioKq.diem, cu: true };
+      throw new Error('Không tải được dữ liệu giờ USDT.D, thử lại sau 1–2 phút');
+    } finally { _usdtdDangTaiGio = null; _usdtdBaoCuoi = ''; }
+  })();
+  return _usdtdDangTaiGio;
+}
+// Tải ngầm bản giờ (không chặn giao diện; lỗi bỏ qua). Chạy sau bản ngày; không chạy khi đã đủ cache hoặc đang tải.
+function usdtdTaiGioNgam() {
+  if (_usdtdDangTaiGio || !usdtdCanGio()) return;
+  usdtdLayGio().catch(() => {});
+}
+// Nến giả từ chuỗi giờ: 1H = từng điểm; 2H/4H/6H/12H gộp theo đầu mốc giờ UTC (4H bắt đầu 00, 04, 08...).
+// open = close nến trước, close = close cuối khung, high/low = max/min của open và các giá trị giờ trong khung.
+function usdtdNenGio(diem, khung) {
+  const D = (USDTD_SO_GIO[khung] || 1) * 3600000;
+  const out = [];
+  let truoc = null;
+  for (const p of diem) {
+    const k = Math.floor(p.t / D) * D;
+    const e = out.length ? out[out.length - 1] : null;
+    if (e && e.k === k) { e.high = Math.max(e.high, p.v); e.low = Math.min(e.low, p.v); e.close = p.v; }
+    else { const o = truoc == null ? p.v : truoc; out.push({ k, open: o, high: Math.max(o, p.v), low: Math.min(o, p.v), close: p.v }); }
+    truoc = p.v;
+  }
+  return out.map((b) => ({ time: b.k / 1000 + LECH_GIO, open: b.open, high: b.high, low: b.low, close: b.close, volume: 0 }));
 }
 
 // Chỉ có giá đóng cửa theo ngày → nến giả: open = đóng cửa ngày trước, high/low = max/min(open, close); khối lượng 0.
