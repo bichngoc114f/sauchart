@@ -894,7 +894,7 @@ function dinhDangGia(g) {
   return g.toLocaleString('en-US', { minimumFractionDigits: soLe, maximumFractionDigits: soLe });
 }
 // Giá ghi trên tiêu đề/nhãn: USDT.D là phần trăm
-const giaHienThi = (g) => (laUsdtD(maHienTai) && g != null ? g.toFixed(2) + '%' : dinhDangGia(g));
+const giaHienThi = (g) => (laUsdtD(_maDaNap) && g != null ? g.toFixed(2) + '%' : dinhDangGia(g));
 const so = (v, le = 2) => (v == null ? '—' : v.toFixed(le));
 
 function datTrangThai(text, loai) {
@@ -1216,8 +1216,11 @@ async function napBieuDo() {
   try {
     let nen, tienTo = [];
     if (laUD) {
+      document.getElementById('symbolPrice').textContent = '—';
       datTrangThai('Đang tải USDT.D...');
-      const r = await usdtdLay();
+      _usdtdBaoFn = (txt) => { if (toi === phien) { datTrangThai(txt); usdtdHienGhiChu(true, txt); } };
+      let r;
+      try { r = await usdtdLay(); } finally { _usdtdBaoFn = null; if (toi === phien) usdtdHienGhiChu(true); }
       usdtdCu = r.cu;
       nen = usdtdNen(r.diem, khungHienTai);
       if (!nen.length) throw new Error('Không có dữ liệu USDT.D');
@@ -1293,6 +1296,7 @@ async function napBieuDo() {
     }
   } catch (e) {
     if (toi === phien) datTrangThai(e.message, 'err');
+    if (laUD && toi === phien) usdtdHienGhiChu(true, e.message + ' (bấm lại USDT.D để tải tiếp các coin còn thiếu)');
   }
 }
 
@@ -2266,7 +2270,7 @@ function taoWlRow(box, ma, ten, nhan) {
     `<span class="name">${nhan}<span class="sub">${ten}</span></span>` +
     `<span class="price">—</span><span class="pct" title="So với giá mở phiên">—</span>`;
   row.onclick = () => {
-    if (maHienTai === ma) return;
+    if (maHienTai === ma && !laUsdtD(ma)) return;   // USDT.D: bấm lại = tải tiếp các coin còn thiếu
     maHienTai = ma;
     document.querySelectorAll('.wl-row').forEach((r) => r.classList.remove('active'));
     row.classList.add('active');
@@ -2278,9 +2282,15 @@ function taoWlRow(box, ma, ten, nhan) {
 // ---------- USDT.D (USDT Dominance) ----------
 // Nguồn: CoinGecko (không cần khóa). Lịch sử = vốn hóa USDT ÷ (tổng vốn hóa 10 coin × k) × 100, với
 // k = tổng vốn hóa thị trường hiện tại ÷ tổng vốn hóa 10 coin hiện tại (ước tính). Điểm cuối = số thật market_cap_percentage.usdt.
-const USDTD_COINS = ['tether', 'bitcoin', 'ethereum', 'ripple', 'binancecoin', 'solana', 'usd-coin', 'tron', 'dogecoin', 'cardano'];
+const USDTD_COINS = ['tether', 'bitcoin', 'ethereum', 'ripple', 'binancecoin', 'solana', 'usd-coin', 'tron'];
 const USDTD_CACHE_KEY = 'sauchart.usdtd';
-const USDTD_TTL = 6 * 3600 * 1000;
+const USDTD_TTL = 6 * 3600 * 1000;            // cache kết quả cuối
+const USDTD_COIN_TTL = 24 * 3600 * 1000;      // cache từng coin
+const USDTD_COIN_KEY = 'sauchart.usdtd.coin.';
+const USDTD_GIAN_CACH = 12000;                // khoảng cách giữa 2 lần gọi mạng
+const USDTD_CHO_429 = 60000;                  // chờ khi bị giới hạn tốc độ
+const USDTD_THU_LAI = 4;
+const USDTD_GHI_CHU = 'USDT.D ước tính từ top 8 coin; điểm cuối là số thật CoinGecko. Không có khối lượng nên VWAP không hiển thị.';
 const USDTD_API = 'https://api.coingecko.com/api/v3';
 let _usdtdDangTai = null;
 
@@ -2292,14 +2302,36 @@ function usdtdDocCache() {
   return null;
 }
 const usdtdNgu = (ms) => new Promise((r) => setTimeout(r, ms));
-// HTTP 429 → chờ 15 giây rồi thử lại, tối đa 3 lần thử lại
-async function usdtdGoi(url) {
+// Tiến độ (chỉ hiện khi người dùng đang xem USDT.D): napBieuDo gán hàm nhận văn bản
+let _usdtdBaoFn = null, _usdtdBaoCuoi = '';
+function usdtdBao(txt) { _usdtdBaoCuoi = txt; if (_usdtdBaoFn) _usdtdBaoFn(txt); }
+let _usdtdLanGoiCuoi = 0;
+// CoinGecko gói miễn phí khi quá tốc độ trả 429 KHÔNG kèm header CORS → fetch ném TypeError thay vì trả status.
+// Coi TypeError và 429 đều là "bị giới hạn tốc độ": chờ 60 giây rồi thử lại (tối đa 4 lần). Mọi lần gọi cách nhau ≥ 12 giây.
+async function usdtdGoi(url, nhan) {
   for (let lan = 0; ; lan++) {
-    const res = await fetch(url);
-    if (res.status === 429 && lan < 3) { await usdtdNgu(15000); continue; }
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.json();
+    const cho = _usdtdLanGoiCuoi + USDTD_GIAN_CACH - Date.now();
+    if (cho > 0) await usdtdNgu(cho);
+    let gioiHan = false, res = null;
+    try { res = await fetch(url); } catch (e) { if (e instanceof TypeError) gioiHan = true; else throw e; }
+    _usdtdLanGoiCuoi = Date.now();
+    if (res && res.status === 429) gioiHan = true;
+    if (!gioiHan) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }
+    if (lan >= USDTD_THU_LAI) throw new Error('bị giới hạn tốc độ');
+    usdtdBao(`${nhan} — CoinGecko giới hạn tốc độ, chờ 60 giây rồi thử lại (${lan + 1}/${USDTD_THU_LAI})...`);
+    await usdtdNgu(USDTD_CHO_429);
+    usdtdBao(nhan);
   }
+}
+function usdtdDocCoin(id) {
+  try {
+    const o = JSON.parse(localStorage.getItem(USDTD_COIN_KEY + id) || 'null');
+    if (o && o.t && Date.now() - o.t < USDTD_COIN_TTL && Array.isArray(o.caps) && o.caps.length > 1) return o.caps;
+  } catch (e) {}
+  return null;
 }
 // Hàm thuần: glob = JSON /global, chuoi = {idCoin: market_caps[[ms, vốn hóa]]} → [{t: ms 00:00 UTC, v: %}]
 function usdtdTinh(glob, chuoi) {
@@ -2323,30 +2355,48 @@ function usdtdTinh(glob, chuoi) {
   return diem;
 }
 // Trả {diem, cu}; cu = true khi tải lỗi và phải dùng cache cũ. Hết cache mà lỗi → ném lỗi.
+// Cache từng coin (24 giờ): tải lại sau lỗi chỉ gọi coin còn thiếu; /global luôn gọi lại mỗi lần dựng.
 async function usdtdLay() {
   const cache = usdtdDocCache();
   if (cache && Date.now() - cache.ts < USDTD_TTL) return { diem: cache.diem, cu: false };
-  if (_usdtdDangTai) return _usdtdDangTai;
+  if (_usdtdDangTai) { if (_usdtdBaoCuoi) usdtdBao(_usdtdBaoCuoi); return _usdtdDangTai; }
   _usdtdDangTai = (async () => {
     try {
-      const glob = await usdtdGoi(USDTD_API + '/global');
       const chuoi = {};
-      for (const id of USDTD_COINS) {            // tuần tự, cách nhau ~2,5 giây (giới hạn tốc độ CoinGecko)
-        await usdtdNgu(2500);
-        const j = await usdtdGoi(`${USDTD_API}/coins/${id}/market_chart?vs_currency=usd&days=365&interval=daily`);
-        chuoi[id] = (j && j.market_caps) || [];
+      let xong = 0;
+      for (const id of USDTD_COINS) {
+        const dem = USDTD_COINS.indexOf(id) + 1;
+        const nhan = `Đang tải USDT.D ${dem}/${USDTD_COINS.length}...`;
+        const c = usdtdDocCoin(id);
+        if (c) { chuoi[id] = c; xong++; continue; }          // có cache: không chờ
+        usdtdBao(nhan);
+        const j = await usdtdGoi(`${USDTD_API}/coins/${id}/market_chart?vs_currency=usd&days=365&interval=daily`, nhan);
+        const caps = (j && j.market_caps) || [];
+        if (caps.length > 1) { try { localStorage.setItem(USDTD_COIN_KEY + id, JSON.stringify({ t: Date.now(), caps })); } catch (e) {} }
+        chuoi[id] = caps; xong++;
       }
+      usdtdBao(`Đang tải USDT.D ${xong}/${USDTD_COINS.length} (tổng thị trường)...`);
+      const glob = await usdtdGoi(USDTD_API + '/global', 'Đang tải USDT.D (tổng thị trường)...');
       const diem = usdtdTinh(glob, chuoi);
       try { localStorage.setItem(USDTD_CACHE_KEY, JSON.stringify({ ts: Date.now(), diem })); } catch (e) {}
       return { diem, cu: false };
     } catch (e) {
       console.warn('USDT.D lỗi:', e);
       if (cache) return { diem: cache.diem, cu: true };
-      throw new Error('Không tải được USDT.D, thử lại sau');
-    } finally { _usdtdDangTai = null; }
+      throw new Error('Không tải được USDT.D, thử lại sau 1–2 phút');
+    } finally { _usdtdDangTai = null; _usdtdBaoCuoi = ''; }
   })();
   return _usdtdDangTai;
 }
+// Tải ngầm sau khi mở app (cache chưa có/quá 24 giờ) để lần bấm vào đã sẵn dữ liệu; lỗi thì bỏ qua
+function usdtdTaiNgam() {
+  setTimeout(async () => {
+    const c = usdtdDocCache();
+    if (c && Date.now() - c.ts < USDTD_COIN_TTL) return;
+    try { const r = await usdtdLay(); if (!r.cu) usdtdCapNhatHang(r.diem); } catch (e) {}
+  }, 20000);
+}
+
 // Chỉ có giá đóng cửa theo ngày → nến giả: open = đóng cửa ngày trước, high/low = max/min(open, close); khối lượng 0.
 // 1W gộp từ ngày (tuần bắt đầu thứ Hai 00:00 UTC như Binance). time = giây UTC + LECH_GIO như crypto.
 function usdtdNen(diem, khung) {
@@ -2380,9 +2430,11 @@ function usdtdCapNhatHang(diem) {
 }
 // Không tự gọi CoinGecko lúc khởi động: hàng watchlist chỉ hiện từ cache; tải mới khi mở biểu đồ USDT.D
 function usdtdHangTuCache() { const c = usdtdDocCache(); if (c) usdtdCapNhatHang(c.diem); }
-function usdtdHienGhiChu(hien) {
+function usdtdHienGhiChu(hien, txt) {
   const el = document.getElementById('usdtdNote');
-  if (el) el.style.display = hien ? '' : 'none';
+  if (!el) return;
+  el.textContent = txt || USDTD_GHI_CHU;
+  el.style.display = hien ? '' : 'none';
 }
 
 function veWatchlist() {
@@ -3590,6 +3642,7 @@ batDauPollingVN();
 eaLapLichLamMoi();
 coboLapLich();
 napBieuDo();
+usdtdTaiNgam();
 
 // Nút thu gọn watchlist
 document.getElementById('btnToggleWL').onclick = toggleWatchlist;
